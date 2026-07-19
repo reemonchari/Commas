@@ -684,7 +684,7 @@ Expose these as config, not magic numbers — Section 7 needs to sweep them.
 7. **Only then** — model (Section 8).
 
 ---
-
+ 
 ## 12. QUESTIONS TO SEND BACK TO KIPTOO
 
 These are genuinely ambiguous and the code cannot guess. Ask before implementing:

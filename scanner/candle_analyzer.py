@@ -1,200 +1,129 @@
-from typing import Dict
+"""Module 1 -- analyzes a single OHLC candle in isolation.
+
+Responsibility: given one candle, validate it and derive every per-candle
+metric (body, wicks, range, percentages, midpoint, directionality). No other
+module's concerns (swings, structure, gaps, ...) belong here.
+"""
+
+from __future__ import annotations
+
+from .config import ScannerConfig
+from .models import Candle, CandleMetrics, is_directional
 
 
 class CandleAnalyzer:
-    """
-    Analyzes a single forex candle using OHLC data.
-    """
+    """Analyzes a single forex candle using OHLC data."""
 
-    def __init__(self):
-        pass
+    def __init__(self, config: ScannerConfig = None):
+        self.config = config or ScannerConfig()
 
-    def validate_prices(
-        self,
-        open_price: float,
-        high_price: float,
-        low_price: float,
-        close_price: float,
-    ) -> None:
-        """
-        Validates that OHLC prices represent a valid candle.
+    def validate(self, candle: Candle) -> None:
+        """Validates that a candle's OHLC prices are physically possible.
+
+        Args:
+            candle: The candle to validate.
+
+        Raises:
+            ValueError: If the high is below the candle body, the low is
+                above the candle body, or the high is below the low.
         """
 
-        if high_price < max(open_price, close_price):
-            raise ValueError(
-                "High price cannot be lower than the candle body."
-            )
+        body_top = max(candle.open, candle.close)
+        body_bottom = min(candle.open, candle.close)
 
-        if low_price > min(open_price, close_price):
-            raise ValueError(
-                "Low price cannot be higher than the candle body."
-            )
+        if candle.high < body_top:
+            raise ValueError("High price cannot be lower than the candle body.")
 
-        if high_price < low_price:
-            raise ValueError(
-                "High price cannot be lower than low price."
-            )
+        if candle.low > body_bottom:
+            raise ValueError("Low price cannot be higher than the candle body.")
 
-    def is_bullish(
-        self,
-        open_price: float,
-        close_price: float,
-    ) -> bool:
-        """
-        Returns True if the candle is bullish.
-        """
+        if candle.high < candle.low:
+            raise ValueError("High price cannot be lower than low price.")
 
-        return close_price > open_price
+    def is_bullish(self, candle: Candle) -> bool:
+        """Returns True if the candle closed above where it opened."""
 
-    def is_bearish(
-        self,
-        open_price: float,
-        close_price: float,
-    ) -> bool:
-        """
-        Returns True if the candle is bearish.
-        """
+        return candle.close > candle.open
 
-        return close_price < open_price
+    def is_bearish(self, candle: Candle) -> bool:
+        """Returns True if the candle closed below where it opened."""
 
-    def is_doji(
-        self,
-        open_price: float,
-        close_price: float,
-    ) -> bool:
-        """
-        Returns True if the candle is a Doji.
-        """
+        return candle.close < candle.open
 
-        return open_price == close_price
+    def is_doji(self, candle: Candle) -> bool:
+        """Returns True if the candle opened and closed at the same price."""
 
-    def calculate_body(
-        self,
-        open_price: float,
-        close_price: float,
-    ) -> float:
-        """
-        Calculates the candle body size.
-        """
+        return candle.open == candle.close
 
-        return abs(close_price - open_price)
+    def calculate_body(self, candle: Candle) -> float:
+        """Calculates the candle body size."""
 
-    def calculate_upper_wick(
-        self,
-        high_price: float,
-        open_price: float,
-        close_price: float,
-    ) -> float:
-        """
-        Calculates the upper wick.
-        """
+        return abs(candle.close - candle.open)
 
-        return high_price - max(open_price, close_price)
+    def calculate_upper_wick(self, candle: Candle) -> float:
+        """Calculates the upper wick length."""
 
-    def calculate_lower_wick(
-        self,
-        low_price: float,
-        open_price: float,
-        close_price: float,
-    ) -> float:
-        """
-        Calculates the lower wick.
-        """
+        return candle.high - max(candle.open, candle.close)
 
-        return min(open_price, close_price) - low_price
+    def calculate_lower_wick(self, candle: Candle) -> float:
+        """Calculates the lower wick length."""
 
-    def calculate_range(
-        self,
-        high_price: float,
-        low_price: float,
-    ) -> float:
-        """
-        Calculates the total candle range.
-        """
+        return min(candle.open, candle.close) - candle.low
 
-        return high_price - low_price
+    def calculate_range(self, candle: Candle) -> float:
+        """Calculates the total candle range (high - low)."""
 
-    def body_percentage(
-        self,
-        body: float,
-        candle_range: float,
-    ) -> float:
-        """
-        Returns the percentage of the candle occupied by the body.
-        """
+        return candle.high - candle.low
+
+    def calculate_midpoint(self, candle: Candle) -> float:
+        """Calculates the midpoint of the candle's high-low range."""
+
+        return (candle.high + candle.low) / 2
+
+    def _percentage_of_range(self, value: float, candle_range: float) -> float:
+        """Returns `value` as a percentage of `candle_range`, or 0 if the
+        range is zero."""
 
         if candle_range == 0:
-            return 0
+            return 0.0
 
-        return (body / candle_range) * 100
+        return (value / candle_range) * 100
 
-    def analyze_candle(
-        self,
-        open_price: float,
-        high_price: float,
-        low_price: float,
-        close_price: float,
-    ) -> Dict:
+    def analyze(self, candle: Candle) -> CandleMetrics:
+        """Performs a complete analysis of a single candle.
+
+        Args:
+            candle: The candle to analyze.
+
+        Returns:
+            A CandleMetrics instance with every derived metric.
+
+        Raises:
+            ValueError: If the candle's OHLC prices are not physically
+                possible (see `validate`).
         """
-        Performs a complete candle analysis.
-        """
 
-        self.validate_prices(
-            open_price,
-            high_price,
-            low_price,
-            close_price,
+        self.validate(candle)
+
+        body = self.calculate_body(candle)
+        upper_wick = self.calculate_upper_wick(candle)
+        lower_wick = self.calculate_lower_wick(candle)
+        candle_range = self.calculate_range(candle)
+
+        ratio = 0.0 if candle_range == 0 else body / candle_range
+
+        return CandleMetrics(
+            bullish=self.is_bullish(candle),
+            bearish=self.is_bearish(candle),
+            doji=self.is_doji(candle),
+            body=body,
+            upper_wick=upper_wick,
+            lower_wick=lower_wick,
+            range=candle_range,
+            body_pct=self._percentage_of_range(body, candle_range),
+            upper_wick_pct=self._percentage_of_range(upper_wick, candle_range),
+            lower_wick_pct=self._percentage_of_range(lower_wick, candle_range),
+            midpoint=self.calculate_midpoint(candle),
+            body_ratio=ratio,
+            is_directional=is_directional(candle, self.config.body_ratio_threshold),
         )
-
-        bullish = self.is_bullish(
-            open_price,
-            close_price,
-        )
-
-        bearish = self.is_bearish(
-            open_price,
-            close_price,
-        )
-
-        doji = self.is_doji(
-            open_price,
-            close_price,
-        )
-
-        body = self.calculate_body(
-            open_price,
-            close_price,
-        )
-
-        upper_wick = self.calculate_upper_wick(
-            high_price,
-            open_price,
-            close_price,
-        )
-
-        lower_wick = self.calculate_lower_wick(
-            low_price,
-            open_price,
-            close_price,
-        )
-
-        candle_range = self.calculate_range(
-            high_price,
-            low_price,
-        )
-
-        body_pct = self.body_percentage(
-            body,
-            candle_range,
-        )
-
-        return {
-            "bullish": bullish,
-            "bearish": bearish,
-            "doji": doji,
-            "body": body,
-            "upper_wick": upper_wick,
-            "lower_wick": lower_wick,
-            "range": candle_range,
-            "body_percentage": body_pct,
-        }
